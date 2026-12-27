@@ -66,6 +66,12 @@ public class ModController {
         return modrinth.versions(id, projectId);
     }
 
+    /** Recognises installed mods on Modrinth and lists newer versions (cached unless refresh) */
+    @GetMapping("servers/{id}/modrinth/updates")
+    public ModrinthService.UpdateCheck updates(@PathVariable String id, @RequestParam(defaultValue = "false") boolean refresh) {
+        return modrinth.check(id, refresh);
+    }
+
     /** Installs the newest compatible version (or the given one) plus required dependencies */
     @PostMapping("servers/{id}/modrinth/install")
     public ModrinthService.InstallResult install(@PathVariable String id, @RequestBody ModrinthInstallRequest request) {

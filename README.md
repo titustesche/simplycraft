@@ -20,9 +20,13 @@ Gleicher Stack wie Simplyfile: Spring Boot 4.1, Java 21, Maven, Vanilla-JS-Front
 - **Spielerliste** aus dem Log (join/leave, `list`), Kicken und Namen einfügen per Klick
 - **Status**: Start/Stopp/Neustart, Stopp mit Timeout und anschließendem Kill, Absturzerkennung,
   RAM-Anzeige; beim Beenden von Simplycraft werden alle Server sauber gestoppt
-- **Mod-Browser**: `.jar` hochladen (Drag & Drop), aktivieren/deaktivieren (`.jar.disabled`), löschen
-- **Modrinth**: Suche gefiltert nach Loader und Minecraft-Version des Servers, Installation der
-  neuesten passenden Release-Version inkl. benötigter Abhängigkeiten (z. B. Fabric API), Updates ersetzen die alte Datei
+- **Mods, Tab „Installiert“**: Name, Version und Loader aus der Jar (`fabric.mod.json`, `quilt.mod.json`,
+  `mods.toml`), Schalter aktiv/inaktiv (`.jar.disabled`), entfernen, `.jar` hochladen (Drag & Drop).
+  Alle Mods – auch hochgeladene – werden per SHA-1 auf Modrinth erkannt; „Aktualisieren“ erscheint nur,
+  wenn es für Loader und Minecraft-Version des Servers wirklich eine neuere Version gibt (Release statt Beta,
+  wenn ein Release installiert ist), „Alle aktualisieren“ für alle auf einmal. Deaktivierte Mods bleiben beim Update deaktiviert
+- **Mods, Tab „Modrinth durchsuchen“**: Suche gefiltert nach Loader und Minecraft-Version des Servers, Installation der
+  neuesten passenden Release-Version inkl. benötigter Abhängigkeiten (z. B. Fabric API)
 - **Backups** als `.zip` oder `.tar.gz` nach `backups/<id>/`; läuft der Server, wird vorher
   `save-off` + `save-all flush` gesendet und danach `save-on`. Direkt oder nachträglich nach
   Simplyfile hochladbar, der Link landet in der Backup-Liste
@@ -90,6 +94,7 @@ Alle Werte stehen in `application.properties` und lassen sich per Umgebungsvaria
 | GET/POST | `/api/servers/{id}/mods` | Mods auflisten / hochladen (`files`) |
 | PATCH/DELETE | `/api/servers/{id}/mods/{datei}` | aktivieren/deaktivieren, löschen |
 | GET | `/api/servers/{id}/modrinth/search?query=` | Modrinth-Suche |
+| GET | `/api/servers/{id}/modrinth/updates?refresh=` | Mods auf Modrinth erkennen, Updates (15 min zwischengespeichert) |
 | POST | `/api/servers/{id}/modrinth/install` | Mod installieren (`projectId`, optional `versionId`) |
 | GET/POST | `/api/servers/{id}/backups` | Backups / neues Backup (`format`, `uploadToSimplyfile`) |
 | GET/DELETE | `/api/servers/{id}/backups/{name}` | herunterladen, löschen |

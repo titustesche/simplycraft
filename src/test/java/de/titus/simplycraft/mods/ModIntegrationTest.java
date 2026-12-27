@@ -61,6 +61,102 @@ class ModIntegrationTest extends IntegrationTest {
         FAKE.bytes("/cdn/fabric-api-0.105.0.jar", FABRIC_API);
     }
 
+    @Test
+    void recognisesUploadedModsAndOffersOnlyNewerReleases() throws Exception {
+        String id = fabricServer("Mods Updates");
+        byte[] old = TestJars.jar("sodium-0.5.0");
+        byte[] custom = TestJars.jar("my-own-mod");
+        String base = FAKE.url();
+        // Modrinth knows the old Sodium file; its newest build for fabric 1.21.1 is a beta, so the newest release is offered
+        FAKE.json("/modrinth/version_files", """
+                {"%s": {"id": "sod050", "project_id": "AANobbMI", "name": "Sodium 0.5.0", "version_number": "0.5.0", "version_type": "release",
+                        "game_versions": ["1.21.1"], "loaders": ["fabric"], "date_published": "2024-01-01T00:00:00Z", "files": [], "dependencies": []}}"""
+                .formatted(TestJars.sha1(old)));
+        FAKE.json("/modrinth/version_files/update", """
+                {"%s": {"id": "beta1", "project_id": "AANobbMI", "name": "Sodium beta", "version_number": "0.7.0-beta", "version_type": "beta",
+                        "game_versions": ["1.21.1"], "loaders": ["fabric"], "date_published": "2025-06-01T00:00:00Z", "files": [], "dependencies": []}}"""
+                .formatted(TestJars.sha1(old)));
+        FAKE.json("/modrinth/projects", """
+                [{"id": "AANobbMI", "slug": "sodium", "title": "Sodium", "description": "Fast", "icon_url": "https://cdn.example/sodium.png"}]""");
+        FAKE.json("/modrinth/version/sod061", """
+                {"id": "sod061", "project_id": "AANobbMI", "name": "Sodium 0.6.1", "version_number": "0.6.1", "version_type": "release",
+                 "game_versions": ["1.21.1"], "loaders": ["fabric"],
+                 "files": [{"url": "%1$s/cdn/sodium-fabric-0.6.1.jar", "filename": "sodium-fabric-0.6.1.jar", "primary": true, "size": %2$d,
+                            "hashes": {"sha1": "%3$s"}}],
+                 "dependencies": []}""".formatted(base, SODIUM.length, TestJars.sha1(SODIUM)));
+
+        mvc.perform(multipart("/api/servers/{id}/mods", id)
+                        .file(new MockMultipartFile("files", "sodium-old.jar", "application/java-archive", old))
+                        .file(new MockMultipartFile("files", "custom.jar", "application/java-archive", custom)))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/servers/{id}/modrinth/updates", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.detected").value(1))
+                .andExpect(jsonPath("$.note").doesNotExist())
+                .andExpect(jsonPath("$.unknown[0]").value("custom.jar"))
+                .andExpect(jsonPath("$.updates.length()").value(1))
+                .andExpect(jsonPath("$.updates[0].fileName").value("sodium-old.jar"))
+                .andExpect(jsonPath("$.updates[0].currentVersion").value("0.5.0"))
+                .andExpect(jsonPath("$.updates[0].versionId").value("sod061"))
+                .andExpect(jsonPath("$.mods[1].fileName").value("sodium-old.jar"))
+                .andExpect(jsonPath("$.mods[1].modrinth.title").value("Sodium"))
+                .andExpect(jsonPath("$.mods[1].modrinth.versionNumber").value("0.5.0"));
+
+        FakeHttpServer.Request update = FAKE.requests.stream().filter(r -> r.uri().equals("/modrinth/version_files/update")).reduce((a, b) -> b).orElseThrow();
+        assertTrue(update.bodyText().contains("\"loaders\":[\"fabric\"]"), update.bodyText());
+        assertTrue(update.bodyText().contains("\"game_versions\":[\"1.21.1\"]"), update.bodyText());
+
+        // Disabling keeps the answer of Modrinth (same files), the update now points to the renamed file
+        mvc.perform(patch("/api/servers/{id}/mods/{file}", id, "sodium-old.jar").contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}"))
+                .andExpect(status().isOk());
+        long lookups = FAKE.requests.stream().filter(r -> r.uri().startsWith("/modrinth/version_files")).count();
+        mvc.perform(get("/api/servers/{id}/modrinth/updates", id))
+                .andExpect(jsonPath("$.detected").value(0))
+                .andExpect(jsonPath("$.updates[0].fileName").value("sodium-old.jar.disabled"));
+        assertEquals(lookups, FAKE.requests.stream().filter(r -> r.uri().startsWith("/modrinth/version_files")).count());
+
+        // The update replaces the old file and keeps the mod disabled
+        mvc.perform(post("/api/servers/{id}/modrinth/install", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":\"AANobbMI\",\"versionId\":\"sod061\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.installed[0].fileName").value("sodium-fabric-0.6.1.jar.disabled"))
+                .andExpect(jsonPath("$.installed[0].enabled").value(false));
+        var mods = servers.dir(id).resolve("mods");
+        assertFalse(Files.exists(mods.resolve("sodium-old.jar.disabled")));
+        assertArrayEquals(SODIUM, Files.readAllBytes(mods.resolve("sodium-fabric-0.6.1.jar.disabled")));
+    }
+
+    @Test
+    void listsWhatTheJarSaysAboutItself() throws Exception {
+        String id = fabricServer("Mods Metadata");
+        byte[] lithium = TestJars.jar(java.util.Map.of("fabric.mod.json", "{\"id\": \"lithium\", \"name\": \"Lithium\", \"version\": \"0.13.0\"}"));
+        byte[] create = TestJars.jar(java.util.Map.of(
+                "META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"create\"\nversion=\"${file.jarVersion}\"\ndisplayName=\"Create\"\n",
+                "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nImplementation-Version: 0.5.1\n"));
+        mvc.perform(multipart("/api/servers/{id}/mods", id)
+                        .file(new MockMultipartFile("files", "lithium.jar", "application/java-archive", lithium))
+                        .file(new MockMultipartFile("files", "create.jar", "application/java-archive", create)))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/servers/{id}/mods", id))
+                .andExpect(jsonPath("$[0].metadata.name").value("Create"))
+                .andExpect(jsonPath("$[0].metadata.version").value("0.5.1"))
+                .andExpect(jsonPath("$[0].metadata.loader").value("forge"))
+                .andExpect(jsonPath("$[1].metadata.id").value("lithium"))
+                .andExpect(jsonPath("$[1].metadata.loader").value("fabric"));
+    }
+
+    @Test
+    void updateCheckNeedsLoaderAndVersion() throws Exception {
+        String id = servers.create(new CreateServerRequest("Mods No Version", null, null, null)).getId();
+        servers.update(id, new UpdateServerRequest(null, null, null, null, null, null, null, "fabric", null));
+        mvc.perform(get("/api/servers/{id}/modrinth/updates", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updates.length()").value(0))
+                .andExpect(jsonPath("$.note").value(org.hamcrest.Matchers.containsString("Minecraft-Version")));
+    }
+
     private String fabricServer(String name) {
         String id = servers.create(new CreateServerRequest(name, null, null, null)).getId();
         servers.update(id, new UpdateServerRequest(null, null, null, null, null, null, null, "fabric", "1.21.1"));

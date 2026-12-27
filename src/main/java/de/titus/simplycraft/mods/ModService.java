@@ -32,13 +32,15 @@ import java.util.stream.Stream;
 public class ModService {
 
     static final String INDEX_FILE = "simplycraft-mods.json";
-    private static final String DISABLED = ".disabled";
+    public static final String DISABLED = ".disabled";
 
     private final ServerService servers;
+    private final ModFiles files;
     private final ObjectMapper mapper;
 
-    public ModService(ServerService servers, ObjectMapper mapper) {
+    public ModService(ServerService servers, ModFiles files, ObjectMapper mapper) {
         this.servers = servers;
+        this.files = files;
         this.mapper = mapper;
     }
 
@@ -115,9 +117,22 @@ public class ModService {
     }
 
     public synchronized void remember(String id, String fileName, ModSource source) {
+        rememberAll(id, Map.of(fileName, source));
+    }
+
+    public synchronized void rememberAll(String id, Map<String, ModSource> sources) {
+        if (sources.isEmpty()) return;
         Map<String, ModSource> index = readIndex(id);
-        index.put(fileName, source);
+        sources.forEach((fileName, source) -> index.put(baseName(fileName), source));
         writeIndex(id, index);
+    }
+
+    /** SHA-1 of every mod file by file name */
+    public Map<String, String> hashes(String id) {
+        Map<String, String> hashes = new LinkedHashMap<>();
+        Path dir = modsDir(id);
+        for (ModInfo mod : list(id)) hashes.put(mod.fileName(), files.details(dir.resolve(mod.fileName())).sha1());
+        return hashes;
     }
 
     /** File names (without .disabled) of installed mods by Modrinth project id */
@@ -156,7 +171,8 @@ public class ModService {
                     !fileName.endsWith(DISABLED),
                     Files.size(file),
                     Files.getLastModifiedTime(file).toInstant(),
-                    index.get(base)
+                    index.get(base),
+                    files.details(file).metadata()
             );
         } catch (IOException e) {
             throw new UncheckedIOException(e);
