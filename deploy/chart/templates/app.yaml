@@ -42,7 +42,7 @@ spec:
             - name: highcraft
               containerPort: 42069
               hostPort: 42069
-            - name: default-minecraft
+            - name: default-mc
               containerPort: 25565
               hostPort: 25565
           startupProbe:
