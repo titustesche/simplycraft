@@ -37,11 +37,16 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-            # One entry per Minecraft server, published directly on the VPS (public).
-            # Names must be unique and at most 15 characters long.
+
             - name: highcraft
               containerPort: 42069
               hostPort: 42069
+
+            - name: highcraft-vc
+              containerPort: 42000
+              hostPort: 42000
+              protocol: UDP
+
             - name: default-mc
               containerPort: 25565
               hostPort: 25565
