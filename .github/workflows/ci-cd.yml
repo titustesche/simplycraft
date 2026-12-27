@@ -121,8 +121,10 @@ jobs:
             echo "[${filename}](${base_url}/file/${upload_id}) · [Download](${base_url}/file/${upload_id}/download)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A problem with Discord must not block the deployment
       - name: Notify Discord
         if: always()
+        continue-on-error: true
         env:
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
           JOB_STATUS: ${{ job.status }}
@@ -183,7 +185,7 @@ jobs:
                   {"name": "Bestanden", "value": ("✅ **" + $passed + "**"), "inline": true},
                   {"name": "Übersprungen", "value": ("⏭️ **" + $skipped + "**"), "inline": true},
                   {"name": "Fehlgeschlagen", "value": ("❌ **" + $failed + "**"), "inline": true},
-                  {"name": "Commit-Nachricht", "value": $message, "inline": false},
+                  {"name": "Commit-Nachricht", "value": $message[:1024], "inline": false},
                   {"name": "JAR-Upload", "value": (
                     if $upload_status == "success" and $upload_url != "" then ("✅ [" + $upload_filename + "](" + $upload_url + ") · [Download](" + $upload_download_url + ")")
                     elif $upload_status == "success" then "✅ Hochgeladen (keine Datei-ID erhalten)"
@@ -201,3 +203,69 @@ jobs:
               -H "Content-Type: application/json" \
               --data-binary @- \
               "$WEBHOOK_URL"
+
+  # Only on main: push the image to Harbor and record its tag in the Helm chart.
+  # Argo CD watches the chart and rolls the new version out.
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy-main
+      cancel-in-progress: false
+    env:
+      IMAGE: harbor.tesche.me/apps/simplycraft
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The Dockerfile copies the JAR that the build job tested
+      - name: Download JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: simplycraft
+          path: target
+
+      - name: Log in to Harbor
+        uses: docker/login-action@v4
+        with:
+          registry: harbor.tesche.me
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+      - name: Set the new image tag in the chart
+        run: |
+          values=deploy/chart/values.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+
+            # A slower, older run must not roll back a newer deployment
+            current=$(sed -nE 's/^  tag: "(.*)"$/\1/p' "$values")
+            if [ "$current" != "none" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$current"; then
+              echo "This or a newer version ($current) is already deployed."
+              exit 0
+            fi
+
+            sed -i -E "s/^  tag: \".*\"$/  tag: \"$GITHUB_SHA\"/" "$values"
+            git commit -m "deploy: ${GITHUB_SHA:0:7} [skip ci]" -- "$values"
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          echo "::error::Could not push the new image tag"
+          exit 1
