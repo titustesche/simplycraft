@@ -1,7 +1,7 @@
 image:
   repository: harbor.tesche.me/apps/simplycraft
   # Written by the deploy job in .github/workflows/ci-cd.yml, do not edit by hand
-  tag: "9134f7a29811872cec55ce7c4a4b56696b73386d"
+  tag: "30427c81fb3ffc5eff170a024d7e81ec3e65706f"
 
 host: simplycraft.tesche.me
 
