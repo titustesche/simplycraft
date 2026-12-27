@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplycraft
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # never two instances on the same server folders
+  selector:
+    matchLabels: { app: simplycraft }
+  template:
+    metadata:
+      labels: { app: simplycraft }
+    spec:
+      automountServiceAccountToken: false
+      # On SIGTERM the console stops all Minecraft servers (up to 60s each) so the worlds are saved
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: simplycraft
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          env:
+            # Simplyfile not supported yet
+            #- name: SIMPLYCRAFT_SIMPLYFILE_URL
+            #  value: https://simplyfile.tesche.me
+            - name: SIMPLYCRAFT_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.existingSecret }}
+                  key: token
+            - name: SIMPLYCRAFT_CORS_ALLOWED_ORIGINS
+              value: "https://simplycraft.tesche.me"
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+            failureThreshold: 36 # up to 3 minutes
+          readinessProbe:
+            httpGet: { path: /, port: http }
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            # The Minecraft servers run in this container too (4G heap each by default)
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { memory: 16Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: storage
+              mountPath: /data
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: simplycraft-storage
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: simplycraft-storage
+  annotations:
+    # Minecraft servers, worlds and backups: Argo CD must never delete this volume
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.storage.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplycraft
+spec:
+  selector: { app: simplycraft }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: simplycraft
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: {{ .Values.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: simplycraft
+                port: { name: http }

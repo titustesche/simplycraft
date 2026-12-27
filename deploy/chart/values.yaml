@@ -1,0 +1,13 @@
+image:
+  repository: harbor.tesche.me/apps/simplycraft
+  # Written by the deploy job in .github/workflows/ci-cd.yml, do not edit by hand
+  tag: "none"
+
+host: simplycraft.tesche.me
+
+storage:
+  size: 100Gi # not enforced by k3s' local-path storage
+
+api:
+  # Secret with the key "token", created once by hand in the cluster
+  existingSecret: simplycraft-api
