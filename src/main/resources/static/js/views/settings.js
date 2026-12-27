@@ -2,7 +2,7 @@ import {Api, enc} from "../api.js";
 import {busy, clear, confirm, dropzone, Format, h, icon, isRunning, Popup} from "../ui.js";
 
 const DEFAULT_COMMAND = "{java} -Xms{xms} -Xmx{xmx} -jar {jar} nogui";
-const SOURCE_LABEL = {VANILLA: "Vanilla", FABRIC: "Fabric", URL: "Link", UPLOAD: "Upload"};
+const SOURCE_LABEL = {VANILLA: "Vanilla", FABRIC: "Fabric", URL: "Link", UPLOAD: "Upload", IMPORT: "Import"};
 const LOADERS = ["vanilla", "fabric", "quilt", "forge", "neoforge", "paper", "purpur", "spigot", "bukkit"];
 
 export function SettingsView({app, main}) {
@@ -33,8 +33,9 @@ export function SettingsView({app, main}) {
         let body;
         clear(jarSection,
             h("h2", null, "Serverdatei"),
-            h("p", {class: "small"}, h("code", null, `servers/${id}/server.jar`), " ", h("span", {class: "muted"}, current)),
-            jar?.origin ? h("p", {class: "small muted", style: "overflow-wrap: anywhere"}, "Quelle: ", jar.origin) : null,
+            h("p", {class: "small"}, h("code", null, `servers/${id}/${jar?.source === "IMPORT" ? jar.origin : "server.jar"}`), " ", h("span", {class: "muted"}, current)),
+            jar?.origin && jar.source !== "IMPORT" ? h("p", {class: "small muted", style: "overflow-wrap: anywhere"}, "Quelle: ", jar.origin) : null,
+            jar?.source === "IMPORT" ? h("p", {class: "small muted"}, "Beim Import erkannt. Wählst du hier eine neue Serverdatei, startet der Server danach mit server.jar.") : null,
             running() ? h("p", {class: "warn-text small"}, "Stoppe den Server, um die Serverdatei auszutauschen.") : null,
             h("div", {class: "tabs", role: "tablist"},
                 [["version", "Version wählen"], ["url", "Link eingeben"], ["upload", "Datei hochladen"]].map(([key, label]) =>

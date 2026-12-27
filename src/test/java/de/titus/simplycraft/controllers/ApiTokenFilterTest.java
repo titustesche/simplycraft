@@ -20,7 +20,7 @@ class ApiTokenFilterTest {
 
     private int status(String token, String uri, String header, String query) throws Exception {
         SimplycraftProperties base = ServerServiceTest.properties(root, true);
-        SimplycraftProperties properties = new SimplycraftProperties(base.serversPath(), base.backupsPath(), base.javaPath(),
+        SimplycraftProperties properties = new SimplycraftProperties(base.serversPath(), base.backupsPath(), base.importPath(), base.javaPath(),
                 base.defaultXms(), base.defaultXmx(), base.consoleBacklog(), base.stopTimeout(), token, true,
                 base.corsAllowedOrigins(), base.simplyfile(), base.modrinth(), base.sources());
         MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);

@@ -20,9 +20,20 @@ Gleicher Stack wie Simplyfile: Spring Boot 4.1, Java 21, Maven, Vanilla-JS-Front
 - **Spielerliste** aus dem Log (join/leave, `list`), Kicken und Namen einfügen per Klick
 - **Status**: Start/Stopp/Neustart, Stopp mit Timeout und anschließendem Kill, Absturzerkennung,
   RAM-Anzeige; beim Beenden von Simplycraft werden alle Server sauber gestoppt
-- **Mod-Browser**: `.jar` hochladen (Drag & Drop), aktivieren/deaktivieren (`.jar.disabled`), löschen
-- **Modrinth**: Suche gefiltert nach Loader und Minecraft-Version des Servers, Installation der
-  neuesten passenden Release-Version inkl. benötigter Abhängigkeiten (z. B. Fabric API), Updates ersetzen die alte Datei
+- **Bestehende Server importieren**: Jeder Ordner im Import-Ordner (`simplycraft.import-path`) wird untersucht und
+  daraus die `simplycraft.json` rekonstruiert – Loader (Vanilla, Fabric, Quilt, Forge, NeoForge, Paper & Co.),
+  Minecraft-Version, Startdatei (Fabric-/Quilt-Launcher, ältere Forge-Jar, Argumentdatei von Forge/NeoForge, Jar aus
+  `start.sh`/`run.sh`), Port und EULA, jeweils mit Herkunft. Eine vorhandene `simplycraft.json` hat Vorrang. Vor dem
+  Import zeigt ein Formular alle Werte; was nicht erkannt wurde, ist markiert und wird abgefragt. `.zip`/`.tar.gz` werden
+  in den Import-Ordner entpackt und genauso geprüft, andere Ordner auf dem Rechner per Pfad. Kopiert wird standardmäßig
+  (Original bleibt), Ordner aus dem Import-Ordner lassen sich auch verschieben. Danach werden die Mods auf Modrinth gesucht
+- **Mods, Tab „Installiert“**: Name, Version und Loader aus der Jar (`fabric.mod.json`, `quilt.mod.json`,
+  `mods.toml`), Schalter aktiv/inaktiv (`.jar.disabled`), entfernen, `.jar` hochladen (Drag & Drop).
+  Alle Mods – auch hochgeladene – werden per SHA-1 auf Modrinth erkannt; „Aktualisieren“ erscheint nur,
+  wenn es für Loader und Minecraft-Version des Servers wirklich eine neuere Version gibt (Release statt Beta,
+  wenn ein Release installiert ist), „Alle aktualisieren“ für alle auf einmal. Deaktivierte Mods bleiben beim Update deaktiviert
+- **Mods, Tab „Modrinth durchsuchen“**: Suche gefiltert nach Loader und Minecraft-Version des Servers, Installation der
+  neuesten passenden Release-Version inkl. benötigter Abhängigkeiten (z. B. Fabric API)
 - **Backups** als `.zip` oder `.tar.gz` nach `backups/<id>/`; läuft der Server, wird vorher
   `save-off` + `save-all flush` gesendet und danach `save-on`. Direkt oder nachträglich nach
   Simplyfile hochladbar, der Link landet in der Backup-Liste
@@ -53,6 +64,7 @@ Alle Werte stehen in `application.properties` und lassen sich per Umgebungsvaria
 |---|---|---|---|
 | `simplycraft.servers-path` | `SIMPLYCRAFT_SERVERS_PATH` | `./servers` | Serverordner |
 | `simplycraft.backups-path` | `SIMPLYCRAFT_BACKUPS_PATH` | `./backups` | Backups |
+| `simplycraft.import-path` | `SIMPLYCRAFT_IMPORT_PATH` | `./import` | Serverordner darin werden zum Import angeboten (Docker: `./data/import`) |
 | `simplycraft.java-path` | `SIMPLYCRAFT_JAVA_PATH` | `java` | Java für die Server |
 | `simplycraft.default-xms` / `-xmx` | | `1G` / `4G` | |
 | `simplycraft.stop-timeout` | | `60s` | danach wird der Prozess beendet |
@@ -81,6 +93,10 @@ Alle Werte stehen in `application.properties` und lassen sich per Umgebungsvaria
 | Methode | Pfad | |
 |---|---|---|
 | GET/POST | `/api/servers` | Server auflisten / anlegen (`name`, `port`, `xms`, `xmx`) |
+| GET | `/api/import/folders` | alle Ordner im Import-Ordner mit rekonstruierten Einstellungen (`proposal`, `missing`) |
+| GET | `/api/import/preview?path=` | dasselbe für einen beliebigen Ordner |
+| POST | `/api/import/archive` | Archiv (`file`) in den Import-Ordner entpacken, liefert die Vorschau |
+| POST | `/api/import/folder` | importieren: `path` + Korrekturen (`name`, `port`, `loader`, `gameVersion`, `launchFile`, `xms`, `xmx`, `eulaAccepted`, `removeSource`) |
 | GET/PATCH/DELETE | `/api/servers/{id}` | Details, Einstellungen ändern, löschen |
 | GET | `/api/versions?type=VANILLA\|FABRIC&snapshots=` | verfügbare Versionen |
 | POST | `/api/servers/{id}/jar/version` · `/jar/url` · `/jar/upload` | Serverdatei installieren |
@@ -90,6 +106,7 @@ Alle Werte stehen in `application.properties` und lassen sich per Umgebungsvaria
 | GET/POST | `/api/servers/{id}/mods` | Mods auflisten / hochladen (`files`) |
 | PATCH/DELETE | `/api/servers/{id}/mods/{datei}` | aktivieren/deaktivieren, löschen |
 | GET | `/api/servers/{id}/modrinth/search?query=` | Modrinth-Suche |
+| GET | `/api/servers/{id}/modrinth/updates?refresh=` | Mods auf Modrinth erkennen, Updates (15 min zwischengespeichert) |
 | POST | `/api/servers/{id}/modrinth/install` | Mod installieren (`projectId`, optional `versionId`) |
 | GET/POST | `/api/servers/{id}/backups` | Backups / neues Backup (`format`, `uploadToSimplyfile`) |
 | GET/DELETE | `/api/servers/{id}/backups/{name}` | herunterladen, löschen |

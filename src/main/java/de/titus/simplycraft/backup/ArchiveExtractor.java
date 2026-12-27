@@ -19,17 +19,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Unpacks backups (.zip, .tar.gz). Our own backups put everything below "&lt;id&gt;/";
- * when every entry shares one top-level folder it is stripped, so archives of a plain
- * server folder work as well. Entries that would land outside the target are refused.
+ * Unpacks backups and imported servers (.zip, .tar.gz). Our own backups put everything below
+ * "&lt;id&gt;/"; when every entry shares one top-level folder it is stripped, so archives of a
+ * plain server folder work as well. Entries that would land outside the target are refused.
  */
-final class ArchiveExtractor {
+public final class ArchiveExtractor {
 
     private ArchiveExtractor() {
     }
 
     /** Entry names (files only), also checks that the file is a readable archive */
-    static List<String> entries(Path archive, BackupFormat format) {
+    public static List<String> entries(Path archive, BackupFormat format) {
         List<String> names = new ArrayList<>();
         try (ArchiveInputStream<?> in = open(archive, format)) {
             for (ArchiveEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
@@ -47,9 +47,9 @@ final class ArchiveExtractor {
         return names;
     }
 
-    static void extract(Path archive, BackupFormat format, Path target) throws IOException {
+    public static void extract(Path archive, BackupFormat format, Path target) throws IOException {
         List<String> names = entries(archive, format);
-        if (names.isEmpty()) throw ApiException.badRequest("Das Backup ist leer");
+        if (names.isEmpty()) throw ApiException.badRequest("Das Archiv ist leer");
         String prefix = commonFolder(names);
 
         Files.createDirectories(target);

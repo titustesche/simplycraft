@@ -48,7 +48,20 @@ public class Http {
     }
 
     public <T> T getJson(String url, JavaType type, Map<String, String> headers) {
-        HttpRequest request = request(url, headers).timeout(Duration.ofSeconds(30)).GET().build();
+        return sendJson(url, request(url, headers).timeout(Duration.ofSeconds(30)).GET().build(), type);
+    }
+
+    /** POSTs body as JSON and reads the JSON answer */
+    public <T> T postJson(String url, Object body, JavaType type, Map<String, String> headers) {
+        HttpRequest request = request(url, headers)
+                .timeout(Duration.ofSeconds(60))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
+                .build();
+        return sendJson(url, request, type);
+    }
+
+    private <T> T sendJson(String url, HttpRequest request, JavaType type) {
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() == 404) throw ApiException.notFound("Nicht gefunden: " + url);

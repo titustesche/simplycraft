@@ -27,7 +27,7 @@ public class ServerServiceTest {
     }
 
     public static SimplycraftProperties properties(Path root, boolean customCommands) {
-        return new SimplycraftProperties(root.resolve("servers"), root.resolve("backups"), "java", "1G", "4G", 500,
+        return new SimplycraftProperties(root.resolve("servers"), root.resolve("backups"), root.resolve("import"), "java", "1G", "4G", 500,
                 Duration.ofSeconds(5), "", customCommands, List.of(),
                 new SimplycraftProperties.Simplyfile("", ""),
                 new SimplycraftProperties.Modrinth("http://localhost", "test"),

@@ -3,8 +3,11 @@ package de.titus.simplycraft.support;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -24,6 +27,23 @@ public final class TestJars {
             zip.putNextEntry(entry);
             zip.write(("Manifest-Version: 1.0\nX-Marker: " + marker + "\n").getBytes());
             zip.closeEntry();
+            zip.finish();
+            return bytes.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** A jar with the given entries (name -> text), e.g. fabric.mod.json or version.json */
+    public static byte[] jar(Map<String, String> entries) {
+        try (var bytes = new ByteArrayOutputStream(); var zip = new ZipOutputStream(bytes)) {
+            for (var e : new TreeMap<>(entries).entrySet()) {
+                ZipEntry entry = new ZipEntry(e.getKey());
+                entry.setTime(FIXED_TIME);
+                zip.putNextEntry(entry);
+                zip.write(e.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
             zip.finish();
             return bytes.toByteArray();
         } catch (IOException e) {

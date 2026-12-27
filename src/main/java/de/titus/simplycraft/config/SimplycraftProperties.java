@@ -14,6 +14,8 @@ import java.util.List;
 public record SimplycraftProperties(
         Path serversPath,
         Path backupsPath,
+        /** Folders below it are offered for "import existing server"; any other readable folder works as well */
+        Path importPath,
         String javaPath,
         String defaultXms,
         String defaultXmx,

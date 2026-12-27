@@ -3,12 +3,16 @@ package de.titus.simplycraft.modrinth;
 import de.titus.simplycraft.common.Http;
 import de.titus.simplycraft.config.SimplycraftProperties;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JavaType;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Component
 public class ModrinthApiClient implements ModrinthClient {
@@ -60,6 +64,36 @@ public class ModrinthApiClient implements ModrinthClient {
     @Override
     public ModrinthModels.Version version(String versionId) {
         return http.getJson(base() + "/version/" + encode(versionId), ModrinthModels.Version.class, headers());
+    }
+
+    @Override
+    public List<ModrinthModels.Project> projects(Collection<String> ids) {
+        if (ids.isEmpty()) return List.of();
+        String list = ids.stream().map(id -> "\"" + json(id) + "\"").collect(Collectors.joining(",", "[", "]"));
+        var type = http.mapper().getTypeFactory().constructCollectionType(List.class, ModrinthModels.Project.class);
+        return http.getJson(base() + "/projects?ids=" + encode(list), type, headers());
+    }
+
+    @Override
+    public Map<String, ModrinthModels.Version> versionsByHash(Collection<String> sha1s) {
+        if (sha1s.isEmpty()) return Map.of();
+        Map<String, Object> body = Map.of("hashes", List.copyOf(sha1s), "algorithm", "sha1");
+        return http.postJson(base() + "/version_files", body, versionMap(), headers());
+    }
+
+    @Override
+    public Map<String, ModrinthModels.Version> latestByHash(Collection<String> sha1s, List<String> loaders, String gameVersion) {
+        if (sha1s.isEmpty()) return Map.of();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("hashes", List.copyOf(sha1s));
+        body.put("algorithm", "sha1");
+        body.put("loaders", loaders);
+        if (present(gameVersion)) body.put("game_versions", List.of(gameVersion));
+        return http.postJson(base() + "/version_files/update", body, versionMap(), headers());
+    }
+
+    private JavaType versionMap() {
+        return http.mapper().getTypeFactory().constructMapType(LinkedHashMap.class, String.class, ModrinthModels.Version.class);
     }
 
     /** Modrinth asks every client to send a unique User-Agent */

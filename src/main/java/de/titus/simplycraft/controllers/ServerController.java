@@ -2,6 +2,10 @@ package de.titus.simplycraft.controllers;
 
 import de.titus.simplycraft.backup.BackupService;
 import de.titus.simplycraft.backup.RestoreStatus;
+import de.titus.simplycraft.common.SafePaths;
+import de.titus.simplycraft.config.SimplycraftProperties;
+import de.titus.simplycraft.importer.ServerDetector;
+import de.titus.simplycraft.importer.ServerImportService;
 import de.titus.simplycraft.jar.JarService;
 import de.titus.simplycraft.jar.MinecraftVersion;
 import de.titus.simplycraft.jar.ServerType;
@@ -11,10 +15,14 @@ import de.titus.simplycraft.process.ServerStatus;
 import de.titus.simplycraft.server.CreateServerRequest;
 import de.titus.simplycraft.server.ServerConfig;
 import de.titus.simplycraft.server.ServerService;
+import de.titus.simplycraft.server.StartCommand;
 import de.titus.simplycraft.server.UpdateServerRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +31,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 
 @RestController
@@ -34,17 +43,40 @@ public class ServerController {
     private final JarService jars;
     private final VersionCatalog versions;
     private final BackupService backups;
+    private final ServerImportService imports;
+    private final SimplycraftProperties properties;
 
     public ServerController(ServerService servers, ServerProcessManager processes, JarService jars, VersionCatalog versions,
-                            BackupService backups) {
+                            BackupService backups, ServerImportService imports, SimplycraftProperties properties) {
         this.servers = servers;
         this.processes = processes;
         this.jars = jars;
         this.versions = versions;
         this.backups = backups;
+        this.imports = imports;
+        this.properties = properties;
     }
 
+    /** @param jarInstalled whether the file that starts the server is there (server.jar or what the own start command uses) */
     public record ServerView(ServerConfig config, ServerStatus status, boolean jarInstalled) {
+    }
+
+    public record ImportView(ServerView server, ServerDetector.Detection detection, int recognisedMods, List<String> notes) {
+    }
+
+    /** Folder to import plus what the user filled in or corrected in the preview (null keeps the detected value) */
+    public record ImportFolderRequest(
+            @NotBlank String path,
+            @Size(max = 48) String name,
+            @Min(1) @Max(65535) Integer port,
+            String loader,
+            String gameVersion,
+            String launchFile,
+            String xms,
+            String xmx,
+            Boolean eulaAccepted,
+            Boolean removeSource
+    ) {
     }
 
     public record InstallVersionRequest(@NotNull ServerType type, @NotBlank String version) {
@@ -83,6 +115,38 @@ public class ServerController {
         processes.requireStopped(id, "ihn löschst");
         servers.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    // --- import ---------------------------------------------------------------------------
+
+    /** Every folder in simplycraft.import-path with the settings it would be imported with */
+    @GetMapping("import/folders")
+    public ServerImportService.ImportFolders importFolders() {
+        return imports.folders();
+    }
+
+    /** Settings a folder (absolute, or a name in the import folder) would be imported with */
+    @GetMapping("import/preview")
+    public ServerImportService.ImportPreview importPreview(@RequestParam String path) {
+        return imports.preview(path);
+    }
+
+    /** Unpacks a .zip/.tar.gz of a server folder into the import folder and returns its preview */
+    @PostMapping(path = "import/archive", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ServerImportService.ImportPreview> importArchive(@RequestParam("file") MultipartFile file) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(imports.unpackArchive(file));
+    }
+
+    /** Imports a folder (copied, or moved with removeSource) with the settings confirmed in the preview */
+    @PostMapping("import/folder")
+    public ResponseEntity<ImportView> importFolder(@Valid @RequestBody ImportFolderRequest request) {
+        var settings = new ServerImportService.ImportSettings(request.name(), request.port(), request.loader(), request.gameVersion(),
+                request.launchFile(), request.xms(), request.xmx(), request.eulaAccepted(), Boolean.TRUE.equals(request.removeSource()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(importView(imports.importDirectory(request.path(), settings)));
+    }
+
+    private ImportView importView(ServerImportService.ImportResult result) {
+        return new ImportView(view(result.config()), result.detection(), result.recognisedMods(), result.notes());
     }
 
     /** State of the last restore from a backup (204 when there was none) */
@@ -157,6 +221,10 @@ public class ServerController {
     }
 
     private ServerView view(ServerConfig config) {
-        return new ServerView(config, processes.status(config.getId()), java.nio.file.Files.isRegularFile(servers.jar(config.getId())));
+        boolean installed = StartCommand.usesServerJar(config, properties.customCommandEnabled())
+                ? Files.isRegularFile(servers.jar(config.getId()))
+                : config.getJar() == null || !"IMPORT".equals(config.getJar().source())
+                || Files.exists(SafePaths.resolveInside(servers.dir(config.getId()), config.getJar().origin()));
+        return new ServerView(config, processes.status(config.getId()), installed);
     }
 }
