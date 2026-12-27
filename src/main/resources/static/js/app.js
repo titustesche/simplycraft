@@ -181,7 +181,7 @@ function statusBox(server, status) {
     const used = status?.memoryBytes ?? 0;
     const pct = xmx > 0 ? Math.min(100, Math.round(used / xmx * 100)) : 0;
     const jar = server.config.jar;
-    const version = server.config.gameVersion ?? (jar ? (jar.source === "UPLOAD" ? "eigene Datei" : "eigener Link") : "keine Serverdatei");
+    const version = server.config.gameVersion ?? (jar ? (jar.source === "UPLOAD" ? "eigene Datei" : jar.source === "IMPORT" ? "unbekannt (Import)" : "eigener Link") : "keine Serverdatei");
     const loader = server.config.loader && server.config.loader !== "vanilla" ? ` · ${server.config.loader}` : "";
 
     return h("div", {class: "status-box " + stateClass(state)},

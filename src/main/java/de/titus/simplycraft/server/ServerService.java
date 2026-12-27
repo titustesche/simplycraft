@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -82,7 +83,7 @@ public class ServerService {
 
         try {
             Files.createDirectories(dir(id).resolve("mods"));
-            if (request.port() != null) writeServerPort(id, request.port());
+            if (request.port() != null) writeServerPort(dir(id), request.port());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -91,6 +92,16 @@ public class ServerService {
 
     public synchronized ServerConfig update(String id, UpdateServerRequest request) {
         ServerConfig config = get(id);
+        try {
+            apply(config, request, dir(id));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return save(config);
+    }
+
+    /** Validates and applies the given settings; a new port is also written to server.properties in dir */
+    private void apply(ServerConfig config, UpdateServerRequest request, Path dir) throws IOException {
         if (request.name() != null) config.setName(request.name().trim());
         if (request.xms() != null) config.setXms(memory(request.xms(), null));
         if (request.xmx() != null) config.setXmx(memory(request.xmx(), null));
@@ -115,22 +126,71 @@ public class ServerService {
         }
         if (request.port() != null) {
             config.setPort(request.port());
-            try {
-                writeServerPort(id, request.port());
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+            writeServerPort(dir, request.port());
         }
         if (memoryBytes(config.getXms()) > memoryBytes(config.getXmx())) {
             throw ApiException.badRequest("Xms darf nicht größer als Xmx sein");
         }
-        return save(config);
     }
 
     /** Callers make sure the server is not running */
     public synchronized void delete(String id) throws IOException {
         get(id);
         FileSystemUtils.deleteRecursively(dir(id));
+    }
+
+    /** Where an imported server is unpacked or copied before it becomes a server (same file system, ignored by list()) */
+    public Path importStagingDir() {
+        return root.resolve(".import-" + UUID.randomUUID());
+    }
+
+    /**
+     * The settings an existing server folder would get: those of a Simplycraft server in the
+     * folder (simplycraft.json), detected values fill what they leave open. Nothing is written.
+     */
+    public ServerConfig proposal(Path folder, ServerConfig detected) {
+        Path existing = folder.resolve(CONFIG_FILE);
+        if (!Files.isRegularFile(existing)) return detected;
+        ServerConfig config;
+        try {
+            config = read(existing);
+        } catch (RuntimeException e) {
+            return detected;
+        }
+        if (config.getName() == null || config.getName().isBlank()) config.setName(detected.getName());
+        if (config.getLoader() == null) config.setLoader(detected.getLoader());
+        if (config.getGameVersion() == null) config.setGameVersion(detected.getGameVersion());
+        if (config.getPort() == null) config.setPort(detected.getPort());
+        if (config.getJar() == null && config.getCustomCommand() == null) {
+            config.setCustomCommand(detected.getCustomCommand());
+            config.setJar(detected.getJar());
+        }
+        config.setEulaAccepted(config.isEulaAccepted() || detected.isEulaAccepted());
+        return config;
+    }
+
+    /**
+     * Turns an imported server folder in staging into a new server with the given settings,
+     * after the user's corrections in overrides (validated like settings changes).
+     */
+    public synchronized ServerConfig adopt(Path staging, ServerConfig config, UpdateServerRequest overrides) throws IOException {
+        config.setXms(memory(config.getXms(), properties.defaultXms()));
+        config.setXmx(memory(config.getXmx(), properties.defaultXmx()));
+        if (memoryBytes(config.getXms()) > memoryBytes(config.getXmx())) config.setXms(config.getXmx());
+        if (overrides != null) apply(config, overrides, staging);
+
+        String trimmed = config.getName() == null ? "" : config.getName().trim();
+        if (trimmed.isEmpty()) trimmed = "Importierter Server";
+        if (trimmed.length() > 48) trimmed = trimmed.substring(0, 48).trim();
+        String id = uniqueId(slug(trimmed));
+        config.setId(id);
+        config.setName(trimmed);
+        config.setCreatedAt(Instant.now());
+
+        Files.createDirectories(staging.resolve("mods"));
+        Files.writeString(staging.resolve(CONFIG_FILE), mapper.writeValueAsString(config), StandardCharsets.UTF_8);
+        Files.move(staging, root.resolve(id), StandardCopyOption.ATOMIC_MOVE);
+        return config;
     }
 
     /** Where a backup is unpacked before it replaces the server directory (same file system, ignored by list()) */
@@ -207,8 +267,8 @@ public class ServerService {
         }
     }
 
-    private void writeServerPort(String id, int port) throws IOException {
-        Path file = dir(id).resolve("server.properties");
+    private static void writeServerPort(Path dir, int port) throws IOException {
+        Path file = dir.resolve("server.properties");
         List<String> lines = Files.exists(file) ? new ArrayList<>(Files.readAllLines(file, StandardCharsets.ISO_8859_1)) : new ArrayList<>();
         boolean replaced = false;
         for (int i = 0; i < lines.size(); i++) {

@@ -7,7 +7,8 @@ WORKDIR /app
 COPY target/*.jar app.jar
 
 ENV SIMPLYCRAFT_SERVERS_PATH=/data/servers \
-    SIMPLYCRAFT_BACKUPS_PATH=/data/backups
+    SIMPLYCRAFT_BACKUPS_PATH=/data/backups \
+    SIMPLYCRAFT_IMPORT_PATH=/data/import
 
 VOLUME /data
 EXPOSE 8080 25565

@@ -37,6 +37,7 @@ public abstract class IntegrationTest {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("simplycraft.servers-path", () -> ROOT.resolve("servers").toString());
         registry.add("simplycraft.backups-path", () -> ROOT.resolve("backups").toString());
+        registry.add("simplycraft.import-path", () -> ROOT.resolve("import").toString());
         registry.add("simplycraft.java-path", IntegrationTest::currentJava);
         registry.add("simplycraft.stop-timeout", () -> "3s");
         registry.add("simplycraft.simplyfile.url", () -> FAKE.url() + "/simplyfile");

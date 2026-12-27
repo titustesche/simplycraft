@@ -99,6 +99,8 @@ public class JarService {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        // An imported server started its own launcher via a start command; from now on server.jar runs
+        if (config.getJar() != null && "IMPORT".equals(config.getJar().source())) config.setCustomCommand(null);
         config.setJar(info);
         return servers.save(config);
     }
