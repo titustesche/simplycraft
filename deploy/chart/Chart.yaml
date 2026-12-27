@@ -1,0 +1,4 @@
+apiVersion: v2
+name: simplycraft
+description: Web console for Minecraft servers
+version: 1.0.0
