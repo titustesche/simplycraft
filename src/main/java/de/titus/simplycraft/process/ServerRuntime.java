@@ -24,6 +24,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Live state of one server process: the console backlog, the connected console streams
@@ -48,6 +49,7 @@ public class ServerRuntime {
     private final int backlogSize;
     private final ArrayDeque<ConsoleLine> backlog = new ArrayDeque<>();
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
+    private final List<ChatSubscriber> chatSubscribers = new CopyOnWriteArrayList<>();
     private final List<Waiter> waiters = new CopyOnWriteArrayList<>();
     private final Map<String, Instant> players = new LinkedHashMap<>();
 
@@ -220,6 +222,7 @@ public class ServerRuntime {
             while (backlog.size() > backlogSize) backlog.removeFirst();
         }
         broadcast("line", line);
+        if ("chat".equals(kind)) sendChat(line);
     }
 
     private void setState(ServerState next) {
@@ -298,6 +301,54 @@ public class ServerRuntime {
                 }
             }
         }
+    }
+
+    // --- chat stream --------------------------------------------------------------------
+
+    /** Case-insensitive regex for {@link #subscribeChat}, null if the filter is empty (matches everything) */
+    public static Pattern chatFilter(String filter) {
+        if (filter == null || filter.isBlank()) return null;
+        try {
+            return Pattern.compile(filter, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        } catch (PatternSyntaxException e) {
+            throw ApiException.badRequest("Ungültiger Filter: " + e.getDescription());
+        }
+    }
+
+    /** Sends only new chat lines that contain a match, as "chat" events. The text includes the player: "&lt;Steve&gt; hi" */
+    public SseEmitter subscribeChat(Pattern filter) {
+        SseEmitter emitter = new SseEmitter(0L);
+        ChatSubscriber subscriber = new ChatSubscriber(emitter, filter);
+        emitter.onCompletion(() -> chatSubscribers.remove(subscriber));
+        emitter.onTimeout(() -> chatSubscribers.remove(subscriber));
+        emitter.onError(e -> chatSubscribers.remove(subscriber));
+        chatSubscribers.add(subscriber);
+        // Flushes the response headers, so the client knows it is connected
+        send(subscriber, SseEmitter.event().comment("connected"));
+        return emitter;
+    }
+
+    private void sendChat(ConsoleLine line) {
+        for (ChatSubscriber subscriber : chatSubscribers) {
+            if (subscriber.filter() != null && !subscriber.filter().matcher(line.text()).find()) continue;
+            send(subscriber, SseEmitter.event().name("chat").data(line, MediaType.APPLICATION_JSON));
+        }
+    }
+
+    /** A chat can be silent for hours: keeps proxies from closing the stream and drops dead connections */
+    void keepChatAlive() {
+        for (ChatSubscriber subscriber : chatSubscribers) send(subscriber, SseEmitter.event().comment("ping"));
+    }
+
+    private void send(ChatSubscriber subscriber, SseEmitter.SseEventBuilder event) {
+        try {
+            subscriber.emitter().send(event);
+        } catch (IOException | IllegalStateException e) {
+            chatSubscribers.remove(subscriber);
+        }
+    }
+
+    private record ChatSubscriber(SseEmitter emitter, Pattern filter) {
     }
 
     // --- waiting for output (backups) ---------------------------------------------------
