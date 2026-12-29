@@ -11,6 +11,7 @@ import de.titus.simplycraft.jar.MinecraftVersion;
 import de.titus.simplycraft.jar.ServerType;
 import de.titus.simplycraft.jar.VersionCatalog;
 import de.titus.simplycraft.process.ServerProcessManager;
+import de.titus.simplycraft.process.ServerRuntime;
 import de.titus.simplycraft.process.ServerStatus;
 import de.titus.simplycraft.server.CreateServerRequest;
 import de.titus.simplycraft.server.ServerConfig;
@@ -218,6 +219,13 @@ public class ServerController {
     public SseEmitter console(@PathVariable String id) {
         servers.get(id);
         return processes.runtime(id).subscribe();
+    }
+
+    /** Server-sent events: "chat" for every new chat line that matches the optional filter (regex, ignores case) */
+    @GetMapping(path = "servers/{id}/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter chat(@PathVariable String id, @RequestParam(required = false) String filter) {
+        servers.get(id);
+        return processes.runtime(id).subscribeChat(ServerRuntime.chatFilter(filter));
     }
 
     private ServerView view(ServerConfig config) {

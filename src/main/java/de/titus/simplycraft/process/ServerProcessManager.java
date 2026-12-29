@@ -219,6 +219,7 @@ public class ServerProcessManager implements DisposableBean {
     public void heartbeat() {
         for (ServerRuntime runtime : runtimes.values()) {
             if (runtime.hasSubscribers()) runtime.broadcast("status", runtime.status());
+            runtime.keepChatAlive();
         }
     }
 

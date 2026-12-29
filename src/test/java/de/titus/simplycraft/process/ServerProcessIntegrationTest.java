@@ -144,4 +144,29 @@ class ServerProcessIntegrationTest extends IntegrationTest {
             return status.state() == ServerState.ONLINE && status.pid() != null && status.pid() != firstPid;
         });
     }
+
+    @Test
+    void chatStreamOnlySendsMatchingChat() throws Exception {
+        String id = servers.create(new CreateServerRequest("Chat Stream", null, null, null)).getId();
+        var result = mvc.perform(get("/api/servers/{id}/chat", id).param("filter", "claude|^<Alex>"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        var runtime = processes.runtime(id);
+        runtime.output("[14:05:00] [Server thread/INFO]: Claude joined the game");
+        runtime.output("[14:05:01] [Server thread/INFO]: <Steve> hello");
+        runtime.output("[14:05:02] [Server thread/INFO]: <Steve> hey CLAUDE");
+        runtime.output("[14:05:03 INFO]: <Alex> hi");
+
+        String body = result.getResponse().getContentAsString();
+        assertEquals(2, body.split("event:chat", -1).length - 1, body);
+        assertTrue(body.contains("<Steve> hey CLAUDE") && body.contains("<Alex> hi"), body);
+        assertFalse(body.contains("hello") || body.contains("joined"), body);
+    }
+
+    @Test
+    void chatStreamRejectsInvalidFilter() throws Exception {
+        String id = servers.create(new CreateServerRequest("Chat Filter", null, null, null)).getId();
+        mvc.perform(get("/api/servers/{id}/chat", id).param("filter", "[")).andExpect(status().isBadRequest());
+    }
 }
