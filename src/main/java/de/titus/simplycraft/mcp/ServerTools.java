@@ -1,6 +1,8 @@
 package de.titus.simplycraft.mcp;
 
 
+import de.titus.simplycraft.mods.ModService;
+import de.titus.simplycraft.process.ConsoleLine;
 import de.titus.simplycraft.process.ServerProcessManager;
 import de.titus.simplycraft.process.ServerRuntime;
 import de.titus.simplycraft.process.ServerStatus;
@@ -10,6 +12,7 @@ import de.titus.simplycraft.server.ServerService;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.List;
@@ -19,10 +22,12 @@ class ServerTools {
 
     private final ServerService servers;
     private final ServerProcessManager processManager;
+    private final ModService modService;
 
-    public ServerTools(ServerService servers, ServerProcessManager processManager) {
+    public ServerTools(ServerService servers, ServerProcessManager processManager, ModService modService) {
         this.servers = servers;
         this.processManager = processManager;
+        this.modService = modService;
     }
 
     @McpTool(description = "Returns a list of all servers with names and id")
@@ -69,6 +74,27 @@ class ServerTools {
     ) {
 
         return ServerInfo.from(this.servers.create(request));
+    }
+
+    @McpTool(description = "uploads a mod to the server")
+    public void uploadMod(
+            @McpToolParam(description = "Server id") String id,
+            @McpToolParam(description = "mod file") MultipartFile mod
+    ) {
+        this.servers.get(id);
+        this.modService.upload(id, List.of(mod));
+    }
+
+    @McpTool(description = "gets the last n lines of the server log")
+    public List<ConsoleLine> getLog(
+            @McpToolParam(description = "Server id") String id,
+            @McpToolParam(description = "number of lines to return") int lines
+    ) {
+        this.servers.get(id);
+        return this.processManager
+                .runtime(id)
+                .backlog()
+                .subList(0, lines);
     }
 
     public record ChatStream(String path, String event) {
