@@ -94,6 +94,7 @@ class ServerTools {
         return this.processManager
                 .runtime(id)
                 .backlog()
+                .reversed()
                 .subList(0, lines);
     }
 
